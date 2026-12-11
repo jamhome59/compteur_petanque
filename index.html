@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compteur de pétanque</title>
+<meta name="theme-color" content="#2f6b4f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Pétanque">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* Plan : terrain de gravier clair, deux équipes en vert sapin et ocre, chiffres du score très lisibles */
+:root{
+  --bg:#ece6d6;
+  --surface:#fbf8f1;
+  --ink:#1d2320;
+  --muted:#666a61;
+  --line:#d6cdb8;
+  --a:#2f6b4f;
+  --a-soft:#dcebe2;
+  --on-a:#ffffff;
+  --b:#b0582b;
+  --b-soft:#f6e1d2;
+  --on-b:#ffffff;
+  --display:"Arial Narrow","Roboto Condensed","Helvetica Neue",Arial,system-ui,sans-serif;
+  --body:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#151815; --surface:#1f231e; --ink:#f1ede3; --muted:#9ca295; --line:#3a4037;
+    --a:#6fb08f; --a-soft:#22362b; --on-a:#10160f;
+    --b:#e0915b; --b-soft:#3b2b1f; --on-b:#1a1109;
+    color-scheme: dark;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.45;-webkit-text-size-adjust:100%}
+h1,h2{font-family:var(--display);margin:0;text-wrap:balance;letter-spacing:.02em;text-transform:uppercase}
+h1{font-size:30px;font-weight:800}
+h2{font-size:20px;font-weight:700}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--surface);border-radius:12px;min-height:48px;padding:10px 16px;font-weight:600;transition:transform .08s ease, background .15s ease}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.45;cursor:not-allowed;transform:none}
+button:focus-visible,input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.primary{background:var(--ink);color:var(--bg);border-color:var(--ink);width:100%}
+.ghost{background:transparent}
+.app{max-width:980px;margin:0 auto;padding:16px 16px 40px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0 16px}
+.meta{font-size:15px;color:var(--muted);font-weight:500;text-align:right}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:16px}
+label{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:15px}
+input[type="text"]{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);padding:10px 14px;font-size:17px}
+fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+legend{font-weight:600;font-size:15px;color:var(--muted);padding:0;margin-bottom:6px}
+.choices{display:flex;flex-wrap:wrap;gap:8px}
+.choices label{flex-direction:row;align-items:center;gap:8px;border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:var(--bg);cursor:pointer;min-height:48px;font-weight:600}
+.choices input{accent-color:var(--ink);width:18px;height:18px;margin:0}
+.grid-setup{display:grid;gap:16px;grid-template-columns:1fr}
+@media (min-width:640px){.grid-setup{grid-template-columns:1fr 1fr}}
+.scoreboard{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.team{border-radius:20px;padding:16px 12px 18px;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;color:var(--on-a)}
+.team.a{background:var(--a)}
+.team.b{background:var(--b);color:var(--on-b)}
+.tname{font-family:var(--display);font-weight:700;font-size:20px;text-transform:uppercase;letter-spacing:.04em;overflow-wrap:anywhere}
+.big{font-family:var(--display);font-weight:800;font-size:clamp(72px,24vw,170px);line-height:1;font-variant-numeric:tabular-nums}
+.status{margin:14px 4px 4px;font-weight:600;min-height:1.4em;text-align:center}
+.status.won{color:var(--a);font-size:19px}
+.entry{margin-top:12px}
+.hint{margin:0;color:var(--muted);font-size:15px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg button[aria-pressed="true"][data-team-pick="0"]{background:var(--a);color:var(--on-a);border-color:var(--a)}
+.seg button[aria-pressed="true"][data-team-pick="1"]{background:var(--b);color:var(--on-b);border-color:var(--b)}
+.pts{display:grid;grid-template-columns:repeat(auto-fit,minmax(56px,1fr));gap:8px}
+.pt{font-family:var(--display);font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;padding:6px 0}
+.pt[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.row-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.history{margin-top:18px}
+.history ol{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.history li{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
+.dot{width:12px;height:12px;border-radius:50%}
+.dot.a{background:var(--a)} .dot.b{background:var(--b)}
+.pts-won{font-family:var(--display);font-weight:800;font-size:22px;font-variant-numeric:tabular-nums}
+.cum{color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums;text-align:right}
+.empty{color:var(--muted);margin:8px 0 0}
+.game-body{display:grid;gap:20px;grid-template-columns:1fr}
+@media (min-width:860px){
+  .game-body{grid-template-columns:1.1fr 1fr;align-items:start}
+  .history{margin-top:0}
+  .big{font-size:clamp(110px,14vw,190px)}
+}
+.members{font-size:14px;font-weight:500;opacity:.92;min-height:1em;overflow-wrap:anywhere;text-align:center}
+.tirage{display:flex;flex-direction:column;gap:12px}
+.tirage textarea{min-height:140px;border-radius:12px;border:1px solid var(--line);background:var(--bg);padding:10px 14px;font:inherit;font-size:17px;color:inherit;resize:vertical}
+.draft{display:grid;gap:8px;grid-template-columns:1fr}
+.draft button{grid-column:1 / -1}
+@media (min-width:640px){.draft{grid-template-columns:1fr 1fr}}
+.draft-team{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-weight:600}
+.saved{display:flex;flex-direction:column;gap:10px}
+.row-inline{display:grid;gap:8px;grid-template-columns:1fr}
+@media (min-width:640px){.row-inline{grid-template-columns:1fr auto}}
+.row-buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.row-inline input,.row-inline select{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);padding:8px 12px;font:inherit;font-size:16px;color:inherit;width:100%}
+[hidden]{display:none !important}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+</style>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <h1>Pétanque</h1>
+    <span class="meta" id="meta"></span>
+  </header>
+
+  <section id="setup" class="card" aria-labelledby="setupTitle">
+    <h2 id="setupTitle">Nouvelle partie</h2>
+    <fieldset>
+      <legend>Composition</legend>
+      <div class="choices">
+        <label><input type="radio" name="source" value="equipes" checked> Équipes constituées</label>
+        <label><input type="radio" name="source" value="tirage"> Tirage au sort</label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Format</legend>
+      <div class="choices">
+        <label class="fmt-tete"><input type="radio" name="mode" value="Tête-à-tête"> Tête-à-tête</label>
+        <label><input type="radio" name="mode" value="Doublette" checked> Doublette</label>
+        <label><input type="radio" name="mode" value="Triplette"> Triplette</label>
+      </div>
+    </fieldset>
+    <div id="panel-equipes" class="grid-setup">
+      <label>Nom de l'équipe A
+        <input type="text" id="nameA" maxlength="18" value="Équipe A" autocomplete="off">
+      </label>
+      <label>Nom de l'équipe B
+        <input type="text" id="nameB" maxlength="18" value="Équipe B" autocomplete="off">
+      </label>
+    </div>
+    <div id="panel-tirage" class="tirage" hidden>
+      <label>Noms des joueurs (un par ligne)
+        <textarea id="players" rows="6" placeholder="Pierre&#10;Julien&#10;Marc&#10;Luc"></textarea>
+      </label>
+      <div class="saved">
+        <div class="row-inline">
+          <input type="text" id="listName" maxlength="30" placeholder="Nom de la liste" autocomplete="off">
+          <button type="button" id="saveList">Enregistrer la liste</button>
+        </div>
+        <div class="row-inline">
+          <select id="savedLists" aria-label="Listes enregistrées"></select>
+          <div class="row-buttons">
+            <button type="button" id="loadList">Charger</button>
+            <button type="button" id="deleteList" class="ghost">Supprimer</button>
+          </div>
+        </div>
+        <p class="hint" id="listMsg" role="status"></p>
+      </div>
+      <p class="hint" id="pcount"></p>
+      <button type="button" id="draw">Tirer au sort les équipes</button>
+      <div id="draftBox" class="draft" hidden>
+        <div class="draft-team" id="dA"></div>
+        <div class="draft-team" id="dB"></div>
+        <button type="button" id="redraw" class="ghost">Relancer le tirage</button>
+      </div>
+    </div>
+    <button class="primary" id="start" type="button">Commencer la partie</button>
+  </section>
+
+  <section id="game" hidden aria-label="Partie en cours">
+    <div class="game-body">
+      <div>
+        <div class="scoreboard">
+          <div class="team a"><span class="tname" id="tA"></span><span class="members" id="mA"></span><span class="big" id="sA">0</span></div>
+          <div class="team b"><span class="tname" id="tB"></span><span class="members" id="mB"></span><span class="big" id="sB">0</span></div>
+        </div>
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+
+        <section class="entry" aria-labelledby="entryTitle">
+          <h2 id="entryTitle">Mène n° <span id="roundNo">1</span></h2>
+          <p class="hint">Touchez l'équipe qui marque, puis le nombre de points.</p>
+          <div class="seg" role="group" aria-label="Équipe qui marque" style="margin-top:12px">
+            <button type="button" data-team-pick="0" aria-pressed="false">Équipe A</button>
+            <button type="button" data-team-pick="1" aria-pressed="false">Équipe B</button>
+          </div>
+          <div class="pts" id="pts" role="group" aria-label="Points marqués" style="margin-top:10px"></div>
+          <div style="margin-top:14px">
+            <button class="primary" id="validate" type="button" disabled>Valider la mène</button>
+          </div>
+        </section>
+
+        <div class="row-actions">
+          <button type="button" id="undo">Annuler la dernière mène</button>
+          <button type="button" id="reset" class="ghost">Nouvelle partie</button>
+          <span id="resetMsg" class="sr-only" role="status"></span>
+        </div>
+      </div>
+
+      <section class="history" aria-labelledby="histTitle">
+        <h2 id="histTitle">Historique</h2>
+        <p class="empty" id="empty">Aucune mène jouée pour le moment.</p>
+        <ol id="log"></ol>
+      </section>
+    </div>
+  </section>
+</main>
+
+<script>
+(function(){
+  var KEY = "petanque-partie-v1";
+  var MAX_BY_MODE = { "Tête-à-tête": 3, "Doublette": 6, "Triplette": 6 };
+  var RESERVED_NAMES = ["__proto__", "constructor", "prototype"];
+  var game = null;
+  var pickTeam = null;
+  var pickPts = null;
+  var resetArmed = false;
+  var resetTimer = null;
+
+  function $(id){ return document.getElementById(id); }
+
+  function load(){
+    try { var raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; }
+    catch(e){ return null; }
+  }
+  function save(){
+    try { localStorage.setItem(KEY, JSON.stringify(game)); } catch(e){}
+  }
+
+  function scores(){
+    var s = [0, 0];
+    game.rounds.forEach(function(r){ s[r.team] += r.pts; });
+    return s;
+  }
+
+  function winnerIndex(){
+    var s = scores();
+    if (s[0] >= game.target) return 0;
+    if (s[1] >= game.target) return 1;
+    return null;
+  }
+
+  function buildPoints(){
+    var box = $("pts");
+    box.innerHTML = "";
+    for (var i = 1; i <= game.max; i++){
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "pt";
+      b.textContent = i;
+      b.setAttribute("aria-label", i + (i > 1 ? " points" : " point"));
+      b.setAttribute("data-p", i);
+      b.addEventListener("click", (function(v){
+        return function(){ pickPts = v; updateEntry(); };
+      })(i));
+      box.appendChild(b);
+    }
+  }
+
+  function updateEntry(){
+    var segs = document.querySelectorAll("[data-team-pick]");
+    segs.forEach(function(b){
+      b.setAttribute("aria-pressed", String(Number(b.getAttribute("data-team-pick")) === pickTeam));
+    });
+    document.querySelectorAll(".pt").forEach(function(b){
+      b.setAttribute("aria-pressed", String(Number(b.getAttribute("data-p")) === pickPts));
+    });
+    var over = winnerIndex() !== null;
+    $("validate").disabled = over || pickTeam === null || pickPts === null;
+  }
+
+  function render(){
+    if (!game){
+      $("setup").hidden = false;
+      $("game").hidden = true;
+      $("meta").textContent = "";
+      return;
+    }
+    $("setup").hidden = true;
+    $("game").hidden = false;
+
+    var s = scores();
+    $("tA").textContent = game.names[0];
+    $("tB").textContent = game.names[1];
+    $("mA").textContent = game.players ? game.players[0].join(" · ") : "";
+    $("mB").textContent = game.players ? game.players[1].join(" · ") : "";
+    $("sA").textContent = s[0];
+    $("sB").textContent = s[1];
+    $("meta").textContent = game.mode + " · cible " + game.target;
+    $("roundNo").textContent = game.rounds.length + 1;
+
+    var w = winnerIndex();
+    var st = $("status");
+    st.classList.remove("won");
+    if (w !== null){
+      st.textContent = "Victoire de " + game.names[w] + " (" + s[w] + " à " + s[1 - w] + ")";
+      st.classList.add("won");
+      $("undo").disabled = false;
+    } else {
+      var leadTeam = s[0] === s[1] ? "Égalité" : (s[0] > s[1] ? game.names[0] + " mène" : game.names[1] + " mène");
+      var remaining = Math.max(game.target - Math.max(s[0], s[1]), 0);
+      st.textContent = leadTeam + " · " + remaining + " point(s) avant la victoire";
+      $("undo").disabled = game.rounds.length === 0;
+    }
+
+    buildPoints();
+    updateEntry();
+
+    var log = $("log");
+    log.innerHTML = "";
+    var run = [0, 0];
+    game.rounds.forEach(function(r, idx){
+      run[r.team] += r.pts;
+      var li = document.createElement("li");
+      var dot = document.createElement("span");
+      dot.className = "dot " + (r.team === 0 ? "a" : "b");
+      var txt = document.createElement("span");
+      txt.textContent = "Mène " + (idx + 1) + " : " + game.names[r.team] + " +" + r.pts;
+      var cum = document.createElement("span");
+      cum.className = "cum";
+      cum.textContent = run[0] + " - " + run[1];
+      li.appendChild(dot);
+      li.appendChild(txt);
+      li.appendChild(cum);
+      log.appendChild(li);
+    });
+    $("empty").hidden = game.rounds.length > 0;
+  }
+
+  function validate(){
+    if (pickTeam === null || pickPts === null || winnerIndex() !== null) return;
+    game.rounds.push({ team: pickTeam, pts: pickPts });
+    pickTeam = null;
+    pickPts = null;
+    save();
+    render();
+  }
+
+  function undo(){
+    if (!game || game.rounds.length === 0) return;
+    game.rounds.pop();
+    save();
+    render();
+  }
+
+  function setResetMsg(text){
+    $("resetMsg").textContent = text;
+  }
+
+  function resetGame(){
+    if (!resetArmed){
+      resetArmed = true;
+      $("reset").textContent = "Toucher à nouveau pour effacer";
+      setResetMsg("Touchez à nouveau le bouton pour effacer la partie.");
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(function(){
+        resetArmed = false;
+        $("reset").textContent = "Nouvelle partie";
+        setResetMsg("");
+      }, 3500);
+      return;
+    }
+    clearTimeout(resetTimer);
+    resetArmed = false;
+    game = null;
+    pickTeam = null;
+    pickPts = null;
+    try { localStorage.removeItem(KEY); } catch(e){}
+    $("reset").textContent = "Nouvelle partie";
+    setResetMsg("Partie effacée.");
+    render();
+  }
+
+  var LISTS_KEY = "petanque-listes-v1";
+  var lists = loadLists();
+
+  function hasList(name){
+    return Object.prototype.hasOwnProperty.call(lists, name);
+  }
+  function loadLists(){
+    try {
+      var raw = localStorage.getItem(LISTS_KEY);
+      var parsed = raw ? JSON.parse(raw) : {};
+      return (parsed && typeof parsed === "object" && !Array.isArray(parsed)) ? parsed : {};
+    }
+    catch(e){ return {}; }
+  }
+  function saveLists(){
+    try { localStorage.setItem(LISTS_KEY, JSON.stringify(lists)); } catch(e){}
+  }
+  function setListMsg(text){
+    $("listMsg").textContent = text;
+  }
+  function refreshListSelect(selectedName){
+    var sel = $("savedLists");
+    sel.innerHTML = "";
+    var keys = Object.keys(lists).sort(function(a, b){ return a.localeCompare(b, "fr"); });
+    var empty = keys.length === 0;
+    if (empty){
+      var o = document.createElement("option");
+      o.value = "";
+      o.textContent = "Aucune liste enregistrée";
+      sel.appendChild(o);
+    }
+    keys.forEach(function(k){
+      var opt = document.createElement("option");
+      opt.value = k;
+      opt.textContent = k + " (" + lists[k].length + " joueurs)";
+      if (k === selectedName) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    sel.disabled = empty;
+    $("loadList").disabled = empty;
+    $("deleteList").disabled = empty;
+  }
+  function saveCurrentList(){
+    var name = $("listName").value.trim();
+    var players = parsePlayers();
+    if (!name){ setListMsg("Donnez un nom à la liste."); return; }
+    if (RESERVED_NAMES.indexOf(name) !== -1){ setListMsg("Ce nom de liste est réservé, choisissez-en un autre."); return; }
+    if (!players.length){ setListMsg("Saisissez d'abord les noms des joueurs."); return; }
+    lists[name] = players;
+    saveLists();
+    refreshListSelect(name);
+    setListMsg("Liste « " + name + " » enregistrée (" + players.length + " joueurs).");
+  }
+  function loadSelectedList(){
+    var name = $("savedLists").value;
+    if (!name || !hasList(name)) return;
+    $("players").value = lists[name].join("\n");
+    $("listName").value = name;
+    clearDraft();
+    countPlayers();
+    setListMsg("Liste « " + name + " » chargée.");
+  }
+  function deleteSelectedList(){
+    var name = $("savedLists").value;
+    if (!name || !hasList(name)) return;
+    delete lists[name];
+    saveLists();
+    refreshListSelect();
+    setListMsg("Liste « " + name + " » supprimée.");
+  }
+
+  var draft = null;
+
+  function selectedSource(){
+    return document.querySelector('input[name="source"]:checked').value;
+  }
+  function selectedMode(){
+    return document.querySelector('input[name="mode"]:checked').value;
+  }
+  function parsePlayers(){
+    return $("players").value.split("\n").map(function(s){ return s.trim(); }).filter(Boolean);
+  }
+  function neededPlayers(){
+    return (selectedMode() === "Triplette" ? 3 : 2) * 2;
+  }
+  function countPlayers(){
+    $("pcount").textContent = parsePlayers().length + " joueur(s) saisi(s), " + neededPlayers() + " nécessaires pour une " + selectedMode().toLowerCase() + ".";
+  }
+  function updateStart(){
+    $("start").disabled = selectedSource() === "tirage" && !draft;
+  }
+  function clearDraft(){
+    draft = null;
+    $("draftBox").hidden = true;
+    updateStart();
+  }
+  function syncSetup(){
+    var tirage = selectedSource() === "tirage";
+    $("panel-equipes").hidden = tirage;
+    $("panel-tirage").hidden = !tirage;
+    document.querySelector(".fmt-tete").hidden = tirage;
+    if (tirage && selectedMode() === "Tête-à-tête"){
+      document.querySelector('input[name="mode"][value="Doublette"]').checked = true;
+    }
+    clearDraft();
+    countPlayers();
+  }
+  function shuffle(arr){
+    for (var i = arr.length - 1; i > 0; i--){
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+    }
+    return arr;
+  }
+  function drawTeams(){
+    var names = parsePlayers();
+    var need = neededPlayers();
+    if (names.length !== need){
+      clearDraft();
+      $("pcount").textContent = "Il faut exactement " + need + " joueurs pour une " + selectedMode().toLowerCase() + " (saisis : " + names.length + ").";
+      return;
+    }
+    var unique = names.filter(function(n, i){ return names.indexOf(n) === i; });
+    if (unique.length !== names.length){
+      clearDraft();
+      $("pcount").textContent = "Deux joueurs portent le même nom. Corrigez la liste avant le tirage.";
+      return;
+    }
+    var size = need / 2;
+    shuffle(names);
+    draft = { players: [names.slice(0, size), names.slice(size)] };
+    $("dA").textContent = "Équipe A : " + draft.players[0].join(" · ");
+    $("dB").textContent = "Équipe B : " + draft.players[1].join(" · ");
+    $("draftBox").hidden = false;
+    updateStart();
+  }
+  function startGame(){
+    var mode = selectedMode();
+    var target = 13;
+    var names;
+    var players = null;
+    if (selectedSource() === "tirage"){
+      if (!draft) return;
+      names = ["Équipe A", "Équipe B"];
+      players = draft.players;
+    } else {
+      names = [
+        $("nameA").value.trim() || "Équipe A",
+        $("nameB").value.trim() || "Équipe B"
+      ];
+    }
+    game = { names: names, players: players, mode: mode, max: MAX_BY_MODE[mode], target: target, rounds: [] };
+    pickTeam = null;
+    pickPts = null;
+    save();
+    render();
+  }
+
+  document.querySelectorAll("[data-team-pick]").forEach(function(b){
+    b.addEventListener("click", function(){
+      pickTeam = Number(b.getAttribute("data-team-pick"));
+      updateEntry();
+    });
+  });
+  $("validate").addEventListener("click", validate);
+  $("undo").addEventListener("click", undo);
+  $("reset").addEventListener("click", resetGame);
+  $("start").addEventListener("click", startGame);
+  document.querySelectorAll('input[name="source"]').forEach(function(r){ r.addEventListener("change", syncSetup); });
+  document.querySelectorAll('input[name="mode"]').forEach(function(r){ r.addEventListener("change", function(){ clearDraft(); countPlayers(); }); });
+  $("players").addEventListener("input", function(){ clearDraft(); countPlayers(); });
+  $("draw").addEventListener("click", drawTeams);
+  $("redraw").addEventListener("click", drawTeams);
+  $("saveList").addEventListener("click", saveCurrentList);
+  $("loadList").addEventListener("click", loadSelectedList);
+  $("deleteList").addEventListener("click", deleteSelectedList);
+
+  refreshListSelect();
+  syncSetup();
+  game = load();
+  if (game && (!game.rounds || !game.names)) game = null;
+  render();
+})();
+</script>
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function(){
+    navigator.serviceWorker.register("service-worker.js").catch(function(){});
+  });
+}
+</script>
+</body>
+</html>
