@@ -37,7 +37,14 @@ button{display:inline-flex;align-items:center;justify-content:center;cursor:poin
 button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 label.btn{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border:1px solid var(--line);background:var(--surface);border-radius:12px;min-height:48px;padding:10px 14px;font-weight:600}
 #camBox{display:flex;flex-direction:column;gap:12px}
-#video{width:100%;max-height:70vh;object-fit:cover;border-radius:14px;background:#000}
+#video{display:block;width:100%;max-height:70vh;object-fit:cover;background:#000}
+.cam-wrap{position:relative;border-radius:14px;overflow:hidden;background:#000}
+.guide{position:absolute;left:50%;top:50%;width:min(28vmin,260px);height:min(28vmin,260px);transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.9);border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.35);pointer-events:none}
+.guide-h,.guide-v{position:absolute;left:50%;top:50%;background:rgba(255,255,255,.9);box-shadow:0 0 0 1px rgba(0,0,0,.35);pointer-events:none;transform:translate(-50%,-50%)}
+.guide-h{width:min(44vmin,400px);height:3px}
+.guide-v{width:3px;height:min(44vmin,400px)}
+#guideCross{position:absolute;inset:0;pointer-events:none}
+#guideRound[hidden],#guideCross[hidden]{display:none}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .app{max-width:900px;margin:0 auto;padding:16px 16px 40px;display:flex;flex-direction:column;gap:16px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
@@ -67,8 +74,19 @@ canvas{display:block;width:100%;height:auto;border-radius:14px;border:1px solid 
     <h2 id="t1">Photo</h2>
     <p class="hint">Cadrez le cochonet et les boules, le plus à la verticale possible, avec un bon éclairage.</p>
     <div id="camBox" hidden>
-      <video id="video" playsinline muted autoplay aria-label="Aperçu de la caméra"></video>
-      <button type="button" id="shoot" class="primary">Prendre la photo</button>
+      <div class="cam-wrap">
+        <video id="video" playsinline muted autoplay aria-label="Aperçu de la caméra"></video>
+        <div class="guide" id="guideRound" aria-hidden="true"></div>
+        <div id="guideCross" aria-hidden="true" hidden>
+          <div class="guide-h"></div>
+          <div class="guide-v"></div>
+        </div>
+      </div>
+      <p class="hint">Placez le cochonet au centre de la cible, puis prenez la photo.</p>
+      <div class="row">
+        <button type="button" id="toggleGuide">Afficher la croix</button>
+        <button type="button" id="shoot" class="primary">Prendre la photo</button>
+      </div>
     </div>
     <div class="row" id="startRow">
       <button type="button" id="openCam" class="primary">Prendre la photo</button>
@@ -166,6 +184,14 @@ canvas{display:block;width:100%;height:auto;border-radius:14px;border:1px solid 
   }
 
   openCamBtn.addEventListener("click", openCamera);
+
+  var showCross = false;
+  document.getElementById("toggleGuide").addEventListener("click", function(){
+    showCross = !showCross;
+    document.getElementById("guideRound").hidden = showCross;
+    document.getElementById("guideCross").hidden = !showCross;
+    this.textContent = showCross ? "Afficher le rond" : "Afficher la croix";
+  });
 
   document.getElementById("shoot").addEventListener("click", function(){
     if (!video.videoWidth) return;
