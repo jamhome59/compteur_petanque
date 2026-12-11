@@ -1,4 +1,4 @@
-const CACHE = "petanque-v5";
+const CACHE = "petanque-v6";
 const ASSETS = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./mesure.html", "./vendor/opencv.js"];
 
 self.addEventListener("install", (event) => {

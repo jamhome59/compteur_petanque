@@ -32,7 +32,13 @@ h1{font-size:28px;font-weight:800}
 h2{font-size:20px;font-weight:700}
 button,input,a{font:inherit;color:inherit}
 a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border:1px solid var(--line);background:var(--surface);border-radius:12px;min-height:48px;padding:10px 14px;font-weight:600}
-a:focus-visible,input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+a:focus-visible,input:focus-visible,button:focus-visible,label.btn:focus-within{outline:3px solid var(--ink);outline-offset:2px}
+button{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border:1px solid var(--line);background:var(--surface);border-radius:12px;min-height:48px;padding:10px 14px;font-weight:600}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+label.btn{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border:1px solid var(--line);background:var(--surface);border-radius:12px;min-height:48px;padding:10px 14px;font-weight:600}
+#camBox{display:flex;flex-direction:column;gap:12px}
+#video{width:100%;max-height:70vh;object-fit:cover;border-radius:14px;background:#000}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .app{max-width:900px;margin:0 auto;padding:16px 16px 40px;display:flex;flex-direction:column;gap:16px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:14px}
@@ -59,9 +65,17 @@ canvas{display:block;width:100%;height:auto;border-radius:14px;border:1px solid 
 
   <section class="card" aria-labelledby="t1">
     <h2 id="t1">Photo</h2>
-    <p class="hint">Prenez la photo au-dessus du terrain, le plus à la verticale possible, avec le cochonet et les boules bien visibles et bien éclairés.</p>
-    <input type="file" id="file" accept="image/*" capture="environment" aria-label="Prendre ou choisir la photo">
-    <p class="step" id="status" role="status" aria-live="polite">Prenez une photo pour commencer.</p>
+    <p class="hint">Cadrez le cochonet et les boules, le plus à la verticale possible, avec un bon éclairage.</p>
+    <div id="camBox" hidden>
+      <video id="video" playsinline muted autoplay aria-label="Aperçu de la caméra"></video>
+      <button type="button" id="shoot" class="primary">Prendre la photo</button>
+    </div>
+    <div class="row" id="startRow">
+      <button type="button" id="openCam" class="primary">Prendre la photo</button>
+      <label class="btn" for="file">Choisir une photo</label>
+      <input type="file" id="file" accept="image/*" class="sr-only">
+    </div>
+    <p class="step" id="status" role="status" aria-live="polite">Appuyez sur Prendre la photo pour commencer.</p>
   </section>
 
   <section class="card" id="photoCard" hidden aria-label="Résultat de l'analyse">
@@ -109,6 +123,59 @@ canvas{display:block;width:100%;height:auto;border-radius:14px;border:1px solid 
     })();
   }
 
+  var stream = null;
+  var video = document.getElementById("video");
+  var camBox = document.getElementById("camBox");
+  var openCamBtn = document.getElementById("openCam");
+
+  function frameFrom(source, sw, sh){
+    var w = Math.min(sw, MAX_WIDTH);
+    var hgt = Math.round(sh * w / sw);
+    var c = document.createElement("canvas");
+    c.width = w; c.height = hgt;
+    c.getContext("2d").drawImage(source, 0, 0, w, hgt);
+    return c;
+  }
+
+  function stopCamera(){
+    if (stream){ stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
+    video.srcObject = null;
+    camBox.hidden = true;
+  }
+
+  function openCamera(){
+    stopCamera();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      setStatus("Caméra indisponible sur cet appareil. Choisissez une photo à la place.");
+      return;
+    }
+    setStatus("Ouverture de la caméra…");
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false })
+      .then(function(s){
+        stream = s;
+        video.srcObject = s;
+        camBox.hidden = false;
+        openCamBtn.hidden = true;
+        var p = video.play();
+        if (p && p.catch) p.catch(function(){});
+        setStatus("Cadrez le cochonet et les boules, puis appuyez sur Prendre la photo.");
+      })
+      .catch(function(){
+        setStatus("Accès à la caméra refusé ou indisponible. Autorisez la caméra ou choisissez une photo.");
+      });
+  }
+
+  openCamBtn.addEventListener("click", openCamera);
+
+  document.getElementById("shoot").addEventListener("click", function(){
+    if (!video.videoWidth) return;
+    var c = frameFrom(video, video.videoWidth, video.videoHeight);
+    stopCamera();
+    openCamBtn.hidden = false;
+    openCamBtn.textContent = "Nouvelle photo";
+    withCv(function(){ setTimeout(function(){ analyseCanvas(c); }, 30); });
+  });
+
   document.getElementById("file").addEventListener("change", function(e){
     var f = e.target.files && e.target.files[0];
     if (!f) return;
@@ -117,7 +184,8 @@ canvas{display:block;width:100%;height:auto;border-radius:14px;border:1px solid 
     var img = new Image();
     img.onload = function(){
       URL.revokeObjectURL(url);
-      withCv(function(){ setTimeout(function(){ analyse(img); }, 30); });
+      var c = frameFrom(img, img.naturalWidth, img.naturalHeight);
+      withCv(function(){ setTimeout(function(){ analyseCanvas(c); }, 30); });
     };
     img.onerror = function(){
       URL.revokeObjectURL(url);
@@ -150,7 +218,7 @@ canvas{display:block;width:100%;height:auto;border-radius:14px;border:1px solid 
   // en gardant le cercle le mieux ancré de chaque groupe
   function cleanCircles(list, edges){
     list.forEach(function(c){ c.score = edgeScore(edges, c); });
-    list = list.filter(function(c){ return c.score >= 0.6; });
+    list = list.filter(function(c){ return c.score >= 0.45; });
     list.sort(function(a, b){ return b.score - a.score; });
     var out = [];
     list.forEach(function(c){
@@ -198,7 +266,8 @@ canvas{display:block;width:100%;height:auto;border-radius:14px;border:1px solid 
         bestScore = score;
       }
     });
-    return best;
+    // Aucune boule compatible : pas de cochonet fiable
+    return bestScore > 0 ? best : null;
   }
 
   function drawLabel(text, x, y, color){
@@ -275,13 +344,8 @@ canvas{display:block;width:100%;height:auto;border-radius:14px;border:1px solid 
     });
   }
 
-  function analyse(img){
-    var w = Math.min(img.naturalWidth, MAX_WIDTH);
-    var hgt = Math.round(img.naturalHeight * w / img.naturalWidth);
-    var copy = document.createElement("canvas");
-    copy.width = w; copy.height = hgt;
-    copy.getContext("2d").drawImage(img, 0, 0, w, hgt);
-
+  function analyseCanvas(copy){
+    var w = copy.width, hgt = copy.height;
     var src = cv.imread(copy);
     var gray = new cv.Mat(), blur = new cv.Mat(), circles = null, edges = null;
     photoCard.hidden = false;
@@ -302,7 +366,7 @@ canvas{display:block;width:100%;height:auto;border-radius:14px;border:1px solid 
         raw.push({ x: circles.data32F[i*3], y: circles.data32F[i*3+1], r: circles.data32F[i*3+2] });
       }
       edges = new cv.Mat();
-      cv.Canny(blur, edges, 50, 120);
+      cv.Canny(blur, edges, 25, 75);
       var list = cleanCircles(raw, edges);
 
       var cochonet = pickCochonet(list);
