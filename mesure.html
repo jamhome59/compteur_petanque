@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mesure des distances</title>
+<meta name="theme-color" content="#2f6b4f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mesure pétanque">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{
+  --bg:#ece6d6; --surface:#fbf8f1; --ink:#1d2320; --muted:#666a61; --line:#d6cdb8;
+  --a:#2f6b4f; --b:#b0582b;
+  --display:"Arial Narrow","Roboto Condensed","Helvetica Neue",Arial,system-ui,sans-serif;
+  --body:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#151815; --surface:#1f231e; --ink:#f1ede3; --muted:#9ca295; --line:#3a4037;
+    --a:#6fb08f; --b:#e0915b;
+    color-scheme: dark;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:17px;line-height:1.45}
+h1,h2{font-family:var(--display);margin:0;text-transform:uppercase;letter-spacing:.02em}
+h1{font-size:28px;font-weight:800}
+h2{font-size:20px;font-weight:700}
+button,input,a{font:inherit;color:inherit}
+a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border:1px solid var(--line);background:var(--surface);border-radius:12px;min-height:48px;padding:10px 14px;font-weight:600}
+a:focus-visible,input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.app{max-width:900px;margin:0 auto;padding:16px 16px 40px;display:flex;flex-direction:column;gap:16px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:14px}
+.hint{margin:0;color:var(--muted);font-size:15px}
+.step{margin:0;font-weight:600}
+input[type="file"]{font-size:16px;max-width:100%}
+canvas{display:block;width:100%;height:auto;border-radius:14px;border:1px solid var(--line);background:#000}
+#list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+#list li{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-variant-numeric:tabular-nums}
+#list li.best{border-color:var(--a);font-weight:700}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:10px;vertical-align:middle;background:var(--b)}
+.big{font-family:var(--display);font-size:22px;font-weight:800}
+.warn{margin:0;font-size:14px;color:var(--muted)}
+[hidden]{display:none !important}
+</style>
+<script async src="vendor/opencv.js"></script>
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <h1>Mesure des distances</h1>
+    <a class="btn" href="index.html">Retour à la partie</a>
+  </header>
+
+  <section class="card" aria-labelledby="t1">
+    <h2 id="t1">Photo</h2>
+    <p class="hint">Prenez la photo au-dessus du terrain, le plus à la verticale possible, avec le cochonet et les boules bien visibles et bien éclairés.</p>
+    <input type="file" id="file" accept="image/*" capture="environment" aria-label="Prendre ou choisir la photo">
+    <p class="step" id="status" role="status" aria-live="polite">Prenez une photo pour commencer.</p>
+  </section>
+
+  <section class="card" id="photoCard" hidden aria-label="Résultat de l'analyse">
+    <canvas id="view" aria-label="Photo analysée avec le cochonet et les boules"></canvas>
+    <ol id="list"></ol>
+    <p class="warn">Mesure indicative. L'échelle vient du diamètre réglementaire du cochonet (30 mm). En compétition, le mètre ou le compas fait foi.</p>
+  </section>
+</main>
+
+<script>
+(function(){
+  var COCHONET_DIAMETER_CM = 3.0;  // diamètre réglementaire du cochonet : 30 mm
+  var BOULE_MIN_RATIO = 2.0;       // rapport de rayon boule / cochonet (boule ~ 7,5 cm / cochonet 3 cm)
+  var BOULE_MAX_RATIO = 3.2;
+  var MAX_BOULES = 12;
+  var MAX_WIDTH = 1600;
+
+  var view = document.getElementById("view");
+  var vctx = view.getContext("2d");
+  var statusEl = document.getElementById("status");
+  var listEl = document.getElementById("list");
+  var photoCard = document.getElementById("photoCard");
+
+  function setStatus(t){ statusEl.textContent = t; }
+  function dist(a, b){ return Math.hypot(a.x - b.x, a.y - b.y); }
+
+  // OpenCV.js est prêt quand il sait créer une matrice
+  function cvReady(){
+    try {
+      if (typeof cv === "undefined" || typeof cv.Mat !== "function") return false;
+      var t = new cv.Mat(1, 1, cv.CV_8UC1);
+      t.delete();
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function withCv(fn){
+    if (cvReady()) { fn(); return; }
+    setStatus("Chargement de l'analyse d'image, un instant…");
+    var tries = 0;
+    (function tick(){
+      if (cvReady()) fn();
+      else if (tries++ < 600) setTimeout(tick, 100);
+      else setStatus("L'analyse d'image n'a pas pu se charger. Vérifiez la connexion, puis réessayez.");
+    })();
+  }
+
+  document.getElementById("file").addEventListener("change", function(e){
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    setStatus("Lecture de la photo…");
+    var url = URL.createObjectURL(f);
+    var img = new Image();
+    img.onload = function(){
+      URL.revokeObjectURL(url);
+      withCv(function(){ setTimeout(function(){ analyse(img); }, 30); });
+    };
+    img.onerror = function(){
+      URL.revokeObjectURL(url);
+      setStatus("Impossible de lire cette photo. Essayez de la reprendre.");
+    };
+    img.src = url;
+  });
+
+  // Part de la proportion du pourtour du cercle qui tombe sur un contour réel de l'image (0 à 1)
+  function edgeScore(edges, c){
+    var n = 90, hit = 0, cnt = 0;
+    for (var k = 0; k < n; k++){
+      var a = (2 * Math.PI * k) / n;
+      var x = Math.round(c.x + c.r * Math.cos(a));
+      var y = Math.round(c.y + c.r * Math.sin(a));
+      if (x < 1 || y < 1 || x >= edges.cols - 1 || y >= edges.rows - 1) continue;
+      cnt++;
+      var found = false;
+      for (var dy = -1; dy <= 1 && !found; dy++){
+        for (var dx = -1; dx <= 1 && !found; dx++){
+          if (edges.ucharPtr(y + dy, x + dx)[0] > 0) found = true;
+        }
+      }
+      if (found) hit++;
+    }
+    return cnt ? hit / cnt : 0;
+  }
+
+  // Garde les cercles bien ancrés sur les contours, puis supprime les doublons
+  // en gardant le cercle le mieux ancré de chaque groupe
+  function cleanCircles(list, edges){
+    list.forEach(function(c){ c.score = edgeScore(edges, c); });
+    list = list.filter(function(c){ return c.score >= 0.6; });
+    list.sort(function(a, b){ return b.score - a.score; });
+    var out = [];
+    list.forEach(function(c){
+      var dup = out.some(function(o){
+        return Math.hypot(o.x - c.x, o.y - c.y) < 0.6 * Math.min(o.r, c.r);
+      });
+      if (!dup) out.push(c);
+    });
+    return out;
+  }
+
+  // Affine le rayon d'un cercle : pour chaque direction, on cherche le contour le plus proche
+  // du rayon estimé, puis on prend la médiane (robuste aux pixels isolés)
+  function refineRadius(edges, c){
+    var found = [];
+    for (var a = 0; a < 360; a += 4){
+      var rad = a * Math.PI / 180;
+      var best = null;
+      for (var r = c.r - 3; r <= c.r + 3; r += 0.25){
+        var x = Math.round(c.x + r * Math.cos(rad));
+        var y = Math.round(c.y + r * Math.sin(rad));
+        if (x < 0 || y < 0 || x >= edges.cols || y >= edges.rows) continue;
+        if (edges.ucharPtr(y, x)[0] > 0){
+          if (best === null || Math.abs(r - c.r) < Math.abs(best - c.r)) best = r;
+        }
+      }
+      if (best !== null) found.push(best);
+    }
+    if (found.length < 20) return c.r;
+    found.sort(function(a, b){ return a - b; });
+    return found[Math.floor(found.length / 2)];
+  }
+
+  // Choisit le cochonet : le cercle qui a le plus de boules de taille compatible
+  // (une boule fait environ 2,5 fois le diamètre du cochonet). À défaut, le plus petit cercle.
+  function pickCochonet(list){
+    var best = null, bestScore = -1;
+    list.forEach(function(c){
+      var score = list.filter(function(b){
+        var ratio = b.r / c.r;
+        return b !== c && ratio >= BOULE_MIN_RATIO && ratio <= BOULE_MAX_RATIO;
+      }).length;
+      if (score > bestScore || (score === bestScore && c.r < best.r)){
+        best = c;
+        bestScore = score;
+      }
+    });
+    return best;
+  }
+
+  function drawLabel(text, x, y, color){
+    var size = Math.round(view.width * 0.024);
+    vctx.font = "bold " + size + "px sans-serif";
+    vctx.textAlign = "center";
+    vctx.textBaseline = "middle";
+    var w = vctx.measureText(text).width + size * 0.8;
+    vctx.fillStyle = "rgba(0,0,0,0.65)";
+    vctx.fillRect(x - w/2, y - size*0.7, w, size*1.4);
+    vctx.fillStyle = color;
+    vctx.fillText(text, x, y);
+  }
+
+  function drawDot(p, fill, text, textColor){
+    var r = Math.max(7, view.width * 0.014);
+    vctx.beginPath();
+    vctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    vctx.fillStyle = fill;
+    vctx.fill();
+    vctx.lineWidth = Math.max(2, view.width * 0.003);
+    vctx.strokeStyle = "#ffffff";
+    vctx.stroke();
+    vctx.fillStyle = textColor;
+    vctx.font = "bold " + Math.round(view.width * 0.022) + "px sans-serif";
+    vctx.textAlign = "center";
+    vctx.textBaseline = "middle";
+    vctx.fillText(text, p.x, p.y);
+  }
+
+  function draw(copy, cochonet, results){
+    view.width = copy.width;
+    view.height = copy.height;
+    vctx.drawImage(copy, 0, 0);
+    if (cochonet && results){
+      results.forEach(function(r, idx){
+        var best = idx === 0;
+        vctx.beginPath();
+        vctx.moveTo(cochonet.x, cochonet.y);
+        vctx.lineTo(r.c.x, r.c.y);
+        vctx.lineWidth = best ? Math.max(4, view.width*0.005) : Math.max(2, view.width*0.0025);
+        vctx.strokeStyle = best ? "#7fd1a6" : "rgba(255,255,255,0.85)";
+        vctx.stroke();
+        drawLabel(r.cm.toFixed(1) + " cm", (cochonet.x + r.c.x)/2, (cochonet.y + r.c.y)/2, best ? "#7fd1a6" : "#ffffff");
+      });
+    }
+    if (cochonet){
+      vctx.beginPath();
+      vctx.arc(cochonet.x, cochonet.y, cochonet.r, 0, Math.PI * 2);
+      vctx.lineWidth = Math.max(3, view.width*0.004);
+      vctx.strokeStyle = "#7fd1a6";
+      vctx.stroke();
+      drawDot(cochonet, "#ffffff", "C", "#1d2320");
+    }
+    if (results) results.forEach(function(r){ drawDot(r.c, "#b0582b", String(r.n), "#ffffff"); });
+  }
+
+  function renderResults(results){
+    listEl.innerHTML = "";
+    results.forEach(function(r, idx){
+      var li = document.createElement("li");
+      if (idx === 0) li.className = "best";
+      var left = document.createElement("span");
+      var dot = document.createElement("span");
+      dot.className = "dot";
+      left.appendChild(dot);
+      left.appendChild(document.createTextNode("Boule n° " + r.n + (idx === 0 ? " (la plus proche)" : "")));
+      var right = document.createElement("span");
+      right.className = "big";
+      right.textContent = r.cm.toFixed(1) + " cm";
+      li.appendChild(left);
+      li.appendChild(right);
+      listEl.appendChild(li);
+    });
+  }
+
+  function analyse(img){
+    var w = Math.min(img.naturalWidth, MAX_WIDTH);
+    var hgt = Math.round(img.naturalHeight * w / img.naturalWidth);
+    var copy = document.createElement("canvas");
+    copy.width = w; copy.height = hgt;
+    copy.getContext("2d").drawImage(img, 0, 0, w, hgt);
+
+    var src = cv.imread(copy);
+    var gray = new cv.Mat(), blur = new cv.Mat(), circles = null, edges = null;
+    photoCard.hidden = false;
+    listEl.innerHTML = "";
+    try {
+      cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+      cv.GaussianBlur(gray, blur, new cv.Size(5, 5), 0, 0, cv.BORDER_DEFAULT);
+
+      // Recherche de cercles de toutes tailles plausibles (cochonet à boules)
+      var minR = Math.max(6, Math.round(w * 0.008));
+      var maxR = Math.round(w * 0.12);
+      circles = new cv.Mat();
+      cv.HoughCircles(blur, circles, cv.HOUGH_GRADIENT, 1,
+        Math.max(8, Math.round(w / 60)), 120, 22, minR, maxR);
+
+      var raw = [];
+      for (var i = 0; i < circles.cols; i++){
+        raw.push({ x: circles.data32F[i*3], y: circles.data32F[i*3+1], r: circles.data32F[i*3+2] });
+      }
+      edges = new cv.Mat();
+      cv.Canny(blur, edges, 50, 120);
+      var list = cleanCircles(raw, edges);
+
+      var cochonet = pickCochonet(list);
+      if (!cochonet){
+        draw(copy, null, null);
+        setStatus("Cochonet non détecté. Reprenez la photo, le cochonet bien éclairé et sans ombre portée.");
+        return;
+      }
+
+      // Échelle : le diamètre du cochonet vaut 3 cm
+      cochonet.r = refineRadius(edges, cochonet);
+      var pxPerCm = (2 * cochonet.r) / COCHONET_DIAMETER_CM;
+
+      var results = list
+        .filter(function(b){
+          var ratio = b.r / cochonet.r;
+          return b !== cochonet && ratio >= BOULE_MIN_RATIO && ratio <= BOULE_MAX_RATIO;
+        })
+        .map(function(b){ return { c: b, cm: dist(cochonet, b) / pxPerCm }; })
+        .sort(function(a, b){ return a.cm - b.cm; })
+        .slice(0, MAX_BOULES);
+      results.forEach(function(r, idx){ r.n = idx + 1; });
+
+      draw(copy, cochonet, results);
+      renderResults(results);
+      setStatus(results.length
+        ? "Cochonet de 30 mm détecté : " + results.length + " boule(s) mesurée(s)."
+        : "Cochonet détecté, mais aucune boule trouvée. Reprenez la photo, les boules bien visibles.");
+    } finally {
+      src.delete(); gray.delete(); blur.delete();
+      if (circles) circles.delete();
+      if (edges) edges.delete();
+    }
+  }
+})();
+</script>
+</body>
+</html>
